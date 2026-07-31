@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kugelbahn</title>
+<style>
+  :root {
+    --bg: #06070c;
+    --panel: #12141d;
+    --line: #262b3a;
+    --text: #e9ecf1;
+    --muted: #7d859a;
+    --neon: #34e0ff;
+    --hot: #ff3d8b;
+    --gold: #ffc85c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 26px 16px 44px;
+    overflow-x: hidden;
+  }
+  body::before {   /* Hintergrundleuchten */
+    content: ''; position: fixed; inset: 0; z-index: -1;
+    background:
+      radial-gradient(620px 420px at 18% 8%, rgba(52,224,255,.13), transparent 70%),
+      radial-gradient(560px 400px at 84% 22%, rgba(255,61,139,.11), transparent 70%),
+      radial-gradient(700px 500px at 50% 108%, rgba(255,200,92,.09), transparent 70%);
+  }
+
+  h1 {
+    margin: 0 0 22px; font-size: 23px; font-weight: 800;
+    letter-spacing: 7px; text-transform: uppercase;
+    color: #fff; text-shadow: 0 0 18px rgba(52,224,255,.55), 0 0 44px rgba(52,224,255,.25);
+  }
+  h1 span { color: var(--hot); text-shadow: 0 0 18px rgba(255,61,139,.6), 0 0 44px rgba(255,61,139,.3); }
+
+  .layout { display: flex; flex-wrap: wrap; gap: 30px; align-items: flex-start; justify-content: center; }
+
+  /* ---- Notizblock ---- */
+  .pad { width: 288px; }
+  .pad-sheet {
+    position: relative; background: #fdf8e8;
+    border-radius: 4px 4px 9px 9px;
+    box-shadow: 0 16px 34px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07);
+    padding: 14px 14px 14px 40px;
+    transform: rotate(-.6deg);
+  }
+  .pad-sheet::before { content:''; position:absolute; top:0; bottom:0; left:30px; width:1px; background:#e79a9a; }
+  .pad-sheet::after {
+    content:''; position:absolute; top:0; bottom:0; left:13px; width:9px;
+    background: radial-gradient(circle at 50% 50%, #d8d2c0 3.5px, transparent 4px) 0 12px / 9px 27px repeat-y;
+  }
+  #pad {
+    display:block; width:100%; height:297px; border:0; outline:0; resize:none;
+    background: repeating-linear-gradient(#fdf8e8 0 26px, #cfd8e3 26px 27px);
+    color:#22252c; font: 17px/27px "Segoe UI", system-ui, sans-serif; padding:0;
+  }
+  #pad::placeholder { color:#a8a89c; }
+
+  .controls { display:flex; gap:8px; margin-top:14px; }
+  button {
+    flex:1; background:#1a1e2a; border:1px solid var(--line); border-radius:10px;
+    color:var(--text); padding:11px 14px; font:600 15px system-ui, sans-serif;
+    cursor:pointer; transition: all .15s;
+  }
+  button:hover:not(:disabled) { background:#232838; border-color:#3a4256; }
+  button:disabled { opacity:.4; cursor:default; }
+  #goBtn {
+    background: linear-gradient(#ff5c9e, #d81e63);
+    border-color: rgba(255,120,170,.5); color:#fff; letter-spacing:2px; text-transform:uppercase;
+    box-shadow: 0 0 22px rgba(255,61,139,.45), 0 0 60px rgba(255,61,139,.18) ;
+  }
+  #goBtn:hover:not(:disabled) { box-shadow: 0 0 30px rgba(255,61,139,.7), 0 0 80px rgba(255,61,139,.3); }
+  #goBtn:disabled { box-shadow:none; }
+  .count { color:var(--muted); font-size:13px; margin-top:10px; text-align:center; letter-spacing:.4px; }
+
+  /* ---- Maschine ---- */
+  .board-wrap {
+    position: relative; padding: 9px; border-radius: 20px;
+    background: linear-gradient(160deg, #1a1f2e, #0a0c14);
+    box-shadow: 0 0 0 1px rgba(52,224,255,.16), 0 0 46px rgba(52,224,255,.12), 0 22px 56px rgba(0,0,0,.65);
+  }
+  canvas { display:block; border-radius:13px; background:#05060b; }
+
+  /* ---- Ergebnis ---- */
+  .result { margin-top:26px; text-align:center; min-height:96px; width:100%; max-width:660px; }
+  .winner { font-size:13px; letter-spacing:5px; text-transform:uppercase; color:var(--muted); }
+  .winner b {
+    display:block; margin-top:8px; font-size:38px; letter-spacing:0; color:#fff;
+    overflow-wrap:anywhere; animation: pop .5s cubic-bezier(.2,1.5,.4,1) both, shine 2.6s ease-in-out .5s infinite;
+  }
+  @keyframes pop { from { transform:scale(.4); opacity:0; filter:blur(9px); } to { transform:scale(1); opacity:1; filter:none; } }
+  @keyframes shine {
+    0%,100% { text-shadow: 0 0 22px rgba(255,200,92,.65), 0 0 60px rgba(255,61,139,.35); }
+    50%     { text-shadow: 0 0 34px rgba(255,200,92,.95), 0 0 92px rgba(255,61,139,.6); }
+  }
+  .ranking { display:flex; flex-wrap:wrap; gap:7px; justify-content:center; margin-top:18px; }
+  .rank {
+    display:flex; align-items:center; gap:7px; background:var(--panel);
+    border:1px solid var(--line); border-radius:999px; padding:4px 13px 4px 5px;
+    font-size:14px; color:#c3cad6; animation: slide .4s ease both;
+  }
+  @keyframes slide { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:none; } }
+  .rank i {
+    width:20px; height:20px; border-radius:50%; font-style:normal;
+    font-size:11px; font-weight:800; color:#0a0c14;
+    display:flex; align-items:center; justify-content:center;
+  }
+</style>
+</head>
+<body>
+
+<h1>Kugel<span>bahn</span></h1>
+
+<div class="layout">
+  <div class="pad">
+    <div class="pad-sheet">
+      <textarea id="pad" spellcheck="false" placeholder="Eine Option pro Zeile…"></textarea>
+    </div>
+    <div class="controls">
+      <button id="goBtn">Los</button>
+      <button id="resetBtn">Zurück</button>
+    </div>
+    <div class="count" id="count"></div>
+  </div>
+
+  <div class="board-wrap">
+    <canvas id="board" width="440" height="580"></canvas>
+  </div>
+</div>
+
+<div class="result" id="result"></div>
+
+<script>
+const COLORS = ['#ff6b6b','#ffa94d','#ffd43b','#8ce99a','#38d9a9','#4dabf7','#9775fa','#f783ac',
+                '#63e6be','#ffa8a8','#a9e34b','#66d9e8','#e599f7','#ffc078','#74c0fc','#b2f2bb'];
+const NEON = '#34e0ff', HOT = '#ff3d8b', GOLD = '#ffc85c';
+const MAX = 24;
+
+const cv = document.getElementById('board');
+const ctx = cv.getContext('2d');
+const pad = document.getElementById('pad');
+const goBtn = document.getElementById('goBtn');
+const countEl = document.getElementById('count');
+const resultEl = document.getElementById('result');
+
+const W = cv.width, H = cv.height;
+const TOP = 74, GATE_Y = H - 104, TRAY_Y = H - 46;
+const ROWS = 8, PAD_X = 40, PEG_DX = 32;
+const ROW_H = (GATE_Y - 26 - TOP) / (ROWS + 1);
+
+let balls = [], running = false, startTime = 0;
+let particles = [], rings = [], shake = 0, flash = 0, lastFrame = performance.now();
+
+pad.value = 'Pizza\nPasta\nSushi\nBurger\nDöner';
+
+/* ================= Zufall ================= */
+function randomInt(max) {
+  const limit = Math.floor(0xFFFFFFFF / max) * max;   // Modulo-Bias abschneiden
+  const buf = new Uint32Array(1);
+  let v;
+  do { crypto.getRandomValues(buf); v = buf[0]; } while (v >= limit);
+  return v % max;
+}
+function randomFloat() {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] / 0x100000000;
+}
+function shuffled(n) {                                // faire Fisher-Yates-Permutation
+  const a = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const rnd = (a, b) => a + Math.random() * (b - a);    // nur für Optik, nicht für die Entscheidung
+
+/* ================= Effekte ================= */
+function spark(x, y, color, count, power) {
+  for (let i = 0; i < count; i++) {
+    const a = rnd(0, Math.PI * 2), s = rnd(.3, 1) * power;
+    particles.push({
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - power * .3,
+      life: 1, decay: rnd(.018, .045), size: rnd(1, 2.6), color, grav: .09, streak: 0
+    });
+  }
+}
+function burst(x, y, color, count, power, streaky) {
+  for (let i = 0; i < count; i++) {
+    const a = rnd(0, Math.PI * 2), s = Math.pow(Math.random(), .55) * power;
+    particles.push({
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      life: 1, decay: rnd(.008, .022), size: rnd(1.4, 3.8),
+      color: Math.random() < .35 ? '#ffffff' : color,
+      grav: .13, streak: streaky && Math.random() < .4 ? rnd(3, 9) : 0
+    });
+  }
+}
+function ring(x, y, color, max, width) {
+  rings.push({ x, y, r: 4, max, life: 1, color, width });
+}
+
+function updateFX(dt) {
+  const k = dt / 16.67;
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * k; p.y += p.vy * k;
+    p.vy += p.grav * k; p.vx *= 0.985; p.vy *= 0.985;
+    p.life -= p.decay * k;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const r = rings[i];
+    r.r += (r.max - r.r) * .12 * k;
+    r.life -= .035 * k;
+    if (r.life <= 0) rings.splice(i, 1);
+  }
+  if (shake > 0) shake = Math.max(0, shake - .045 * k);
+  if (flash > 0) flash = Math.max(0, flash - .035 * k);
+}
+
+function drawFX() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const r of rings) {
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+    ctx.strokeStyle = r.color;
+    ctx.globalAlpha = r.life * .8;
+    ctx.lineWidth = r.width * r.life;
+    ctx.stroke();
+  }
+  for (const p of particles) {
+    ctx.globalAlpha = Math.min(1, p.life);
+    ctx.fillStyle = p.color;
+    if (p.streak) {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.size;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx * p.streak, p.y - p.vy * p.streak);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ================= Maschine ================= */
+const PEGS = [];
+for (let r = 0; r < ROWS; r++) {
+  const y = TOP + (r + 1) * ROW_H;
+  const offset = (r % 2) * (PEG_DX / 2);
+  for (let x = PAD_X + offset; x <= W - PAD_X; x += PEG_DX) PEGS.push({ x, y, flash: 0 });
+}
+const ROTORS = [
+  { x: W * .27, y: TOP + ROW_H * 2.5, r: 26, dir: 1 },
+  { x: W * .73, y: TOP + ROW_H * 4.5, r: 26, dir: -1 },
+  { x: W * .5,  y: TOP + ROW_H * 6.5, r: 22, dir: 1 }
+];
+
+function nearestPeg(x, y) {
+  let best = null, bd = 1e9;
+  for (const p of PEGS) {
+    const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+    if (d < bd) { bd = d; best = p; }
+  }
+  return bd < 900 ? best : null;
+}
+
+function neonLine(x1, y1, x2, y2, color, w, glow) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = glow;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawMachine(now) {
+  const t = now / 1000;
+
+  // Innenraum-Verlauf
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0a0e1a');
+  g.addColorStop(.55, '#070911');
+  g.addColorStop(1, '#0b0710');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Gitternetz
+  ctx.strokeStyle = 'rgba(52,224,255,.045)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= W; x += 22) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (let y = 0; y <= H; y += 22) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+
+  // Pulsierendes Leuchten hinter dem Ausgang
+  ctx.globalCompositeOperation = 'lighter';
+  const pulse = .5 + .5 * Math.sin(t * 2.2);
+  const rg = ctx.createRadialGradient(W / 2, GATE_Y, 4, W / 2, GATE_Y, 130);
+  rg.addColorStop(0, 'rgba(255,200,92,' + (.16 + pulse * .12) + ')');
+  rg.addColorStop(1, 'transparent');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, GATE_Y - 130, W, 260);
+  ctx.globalCompositeOperation = 'source-over';
+
+  // Seitenschienen mit Chevrons
+  for (const side of [0, 1]) {
+    const x = side ? W - 16 : 16;
+    neonLine(x, TOP - 18, x, GATE_Y + 4, 'rgba(52,224,255,.5)', 2, 12);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(52,224,255,.22)';
+    ctx.lineWidth = 2;
+    for (let y = TOP; y < GATE_Y; y += 26) {
+      const o = side ? -1 : 1, w = 7;
+      const a = .12 + .5 * Math.max(0, Math.sin(t * 3 - y * .035));
+      ctx.globalAlpha = a;
+      ctx.beginPath();
+      ctx.moveTo(x + o * 2, y - w); ctx.lineTo(x + o * (2 + w), y); ctx.lineTo(x + o * 2, y + w);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Startschiene
+  neonLine(PAD_X - 20, TOP - 20, W - PAD_X + 20, TOP - 20, 'rgba(52,224,255,.45)', 2, 14);
+
+  // Rotoren (Deko)
+  for (const ro of ROTORS) {
+    ctx.save();
+    ctx.translate(ro.x, ro.y);
+    ctx.rotate(t * 1.5 * ro.dir);
+    ctx.strokeStyle = 'rgba(255,61,139,.42)';
+    ctx.shadowColor = HOT;
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6);
+      ctx.lineTo(Math.cos(a) * ro.r, Math.sin(a) * ro.r);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,61,139,.6)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Pins als leuchtende Rauten
+  for (const p of PEGS) {
+    const f = p.flash;
+    const idle = .32 + .16 * Math.sin(t * 2.4 + p.x * .05 + p.y * .03);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.PI / 4);
+    const s = 4.6 + f * 4.5;
+    ctx.shadowColor = f > .05 ? '#ffffff' : NEON;
+    ctx.shadowBlur = 8 + f * 26;
+    ctx.fillStyle = f > .05
+      ? 'rgba(255,255,255,' + (.55 + f * .45) + ')'
+      : 'rgba(52,224,255,' + idle + ')';
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.restore();
+    p.flash = Math.max(0, f - .045);
+  }
+
+  // Trichter
+  const fy = TOP + ROWS * ROW_H;
+  neonLine(24, fy, W / 2 - 30, GATE_Y, 'rgba(52,224,255,.55)', 3, 16);
+  neonLine(W - 24, fy, W / 2 + 30, GATE_Y, 'rgba(52,224,255,.55)', 3, 16);
+
+  // Ausgang
+  const gp = .6 + .4 * Math.sin(t * 4);
+  neonLine(W / 2 - 30, GATE_Y, W / 2 - 30, GATE_Y + 16, GOLD, 3, 18 * gp);
+  neonLine(W / 2 + 30, GATE_Y, W / 2 + 30, GATE_Y + 16, GOLD, 3, 18 * gp);
+
+  // Auffangschale
+  neonLine(20, TRAY_Y - 26, 20, TRAY_Y + 22, 'rgba(255,200,92,.5)', 3, 12);
+  neonLine(W - 20, TRAY_Y - 26, W - 20, TRAY_Y + 22, 'rgba(255,200,92,.5)', 3, 12);
+  neonLine(20, TRAY_Y + 22, W - 20, TRAY_Y + 22, 'rgba(255,200,92,.5)', 3, 12);
+}
+
+/* ================= Kugeln ================= */
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255]
+    .map(v => Math.max(0, Math.min(255, v + amt)).toString(16).padStart(2, '0')).join('');
+}
+
+function drawTrail(b) {
+  const h = b.hist;
+  if (h.length < 2) return;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (let i = 1; i < h.length; i++) {
+    const a = i / h.length;
+    ctx.strokeStyle = b.color;
+    ctx.globalAlpha = a * a * .5;
+    ctx.lineWidth = b.r * 1.5 * a;
+    ctx.beginPath();
+    ctx.moveTo(h[i - 1].x, h[i - 1].y);
+    ctx.lineTo(h[i].x, h[i].y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawBall(b, x, y, champion) {
+  const r = b.r;
+  ctx.save();
+  ctx.shadowColor = b.color;
+  ctx.shadowBlur = champion ? 34 : 16;
+  const g = ctx.createRadialGradient(x - r * .38, y - r * .42, r * .12, x, y, r);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(.26, shade(b.color, 40));
+  g.addColorStop(.7, b.color);
+  g.addColorStop(1, shade(b.color, -70));
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();                                   // Glanzpunkt
+  ctx.arc(x - r * .34, y - r * .38, r * .22, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  ctx.fill();
+
+  if (r >= 8.5) {
+    ctx.fillStyle = 'rgba(10,12,20,.8)';
+    ctx.font = '800 ' + Math.round(r * .76) + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(b.tag, x, y + r * .44);
+  }
+}
+
+/* ================= Weg & Timing ================= */
+function buildPath(startX) {
+  const pts = [{ x: startX, y: TOP - 20 }];
+  let x = startX;
+  for (let r = 0; r < ROWS; r++) {
+    x += (randomInt(2) ? 1 : -1) * (PEG_DX / 2);          // Ablenkung am Pin
+    x = Math.max(PAD_X - 6, Math.min(W - PAD_X + 6, x));
+    pts.push({ x, y: TOP + (r + 1) * ROW_H });
+  }
+  pts.push({ x: W / 2, y: GATE_Y + 8 });                   // durch den Ausgang
+  return pts;
+}
+const easeInOutSine = t => -(Math.cos(Math.PI * t) - 1) / 2;
+
+function positionAt(b, elapsed) {
+  const p = b.path, segs = p.length - 1;
+  if (elapsed < b.delay) return { x: p[0].x, y: p[0].y, seg: -1 };
+
+  const t = (elapsed - b.delay) / b.duration;
+  if (t >= 1) {
+    const after = Math.min((elapsed - b.delay - b.duration) / 400, 1);
+    const e = after * after * (3 - 2 * after);
+    const gx = p[segs].x, gy = p[segs].y;
+    const bounce = Math.sin(after * Math.PI) * 16;
+    return { x: gx + (b.slotX - gx) * e, y: gy + (TRAY_Y - gy) * e - bounce, out: true, settle: after, seg: segs };
+  }
+  const f = t * segs, i = Math.min(Math.floor(f), segs - 1), u = f - i;
+  const a = p[i], c = p[i + 1];
+  const hop = i < segs - 1 ? Math.sin(u * Math.PI) * 6 : 0;
+  return {
+    x: a.x + (c.x - a.x) * easeInOutSine(u),
+    y: a.y + (c.y - a.y) * u - hop,
+    seg: i
+  };
+}
+
+/* ================= Eingabe ================= */
+function options() {
+  return pad.value.split('\n').map(s => s.trim()).filter(Boolean).slice(0, MAX);
+}
+function refresh() {
+  const n = options().length;
+  const over = pad.value.split('\n').filter(s => s.trim()).length > MAX;
+  countEl.textContent = n < 2
+    ? 'Mindestens 2 Zeilen ausfüllen.'
+    : n + ' Kugeln' + (over ? ' (max. ' + MAX + ')' : '') + ' · je ' + (100 / n).toFixed(1) + ' %';
+  goBtn.disabled = running || n < 2;
+}
+
+/* ================= Lauf ================= */
+function start() {
+  const opts = options();
+  if (running || opts.length < 2) return;
+
+  const n = opts.length;
+  const order = shuffled(n);                   // order[rang] = Option — hier fällt die Entscheidung
+  const trayW = W - 80;
+  const r = Math.max(5, Math.min(13, trayW / (n * 2.2)));
+
+  balls = opts.map((name, i) => ({
+    name, color: COLORS[i % COLORS.length], tag: name.slice(0, 2).toUpperCase(), r,
+    path: buildPath(PAD_X + 12 + randomFloat() * (W - 2 * PAD_X - 24)),
+    rank: order.indexOf(i),
+    delay: randomFloat() * 90,
+    hist: [], lastSeg: -1, landed: false
+  }));
+  // Ankunftszeit haengt nur vom Rang ab; die Startverzoegerung verkuerzt den Flug,
+  // damit sie die Reihenfolge nicht kippen kann.
+  const step = 820 / Math.max(1, n - 1);
+  balls.forEach(b => {
+    const arrival = 1450 + b.rank * step + randomFloat() * Math.min(28, step / 3);
+    b.duration = arrival - b.delay;
+    b.slotX = 40 + (trayW * b.rank) / (n - 1);
+  });
+
+  running = true;
+  refresh();
+  resultEl.innerHTML = '';
+  startTime = performance.now();
+
+  // Startknall
+  for (const b of balls) spark(b.path[0].x, b.path[0].y, b.color, 12, 3);
+  ring(W / 2, TOP - 20, NEON, 210, 4);
+  shake = .5; flash = .18;
+}
+
+function finish(winner) {
+  running = false;
+  refresh();
+  const x = W / 2, y = GATE_Y + 8;                  // am Ausgang, damit nichts abgeschnitten wird
+  burst(x, y, winner.color, 130, 11, true);
+  burst(x, y, GOLD, 60, 7, true);
+  ring(x, y, '#ffffff', 150, 6);
+  ring(x, y, winner.color, 240, 4);
+  ring(x, y, GOLD, 330, 3);
+  shake = 1; flash = .5;
+  setTimeout(() => {
+    ring(x, y, HOT, 200, 3);
+    burst(x, y, '#ffffff', 40, 6, false);
+    burst(winner.slotX, TRAY_Y, winner.color, 34, 5, true);   // Funken an der Siegerkugel
+    ring(winner.slotX, TRAY_Y, winner.color, 90, 3);
+  }, 140);
+  show(winner);
+}
+
+function show(winner) {
+  const sorted = [...balls].sort((a, b) => a.rank - b.rank);
+  resultEl.innerHTML = '<div class="winner">Gewonnen<b></b></div><div class="ranking"></div>';
+  resultEl.querySelector('b').textContent = winner.name;
+  const rank = resultEl.querySelector('.ranking');
+  sorted.forEach((b, i) => {
+    const el = document.createElement('div');
+    el.className = 'rank';
+    el.style.animationDelay = (i * 45) + 'ms';
+    const badge = document.createElement('i');
+    badge.style.background = b.color;
+    badge.style.boxShadow = '0 0 12px ' + b.color;
+    badge.textContent = i + 1;
+    const label = document.createElement('span');
+    label.textContent = b.name;
+    el.append(badge, label);
+    rank.appendChild(el);
+  });
+}
+
+/* ================= Schleife ================= */
+function loop(now) {
+  const dt = Math.min(now - lastFrame, 50);
+  lastFrame = now;
+
+  ctx.save();
+  if (shake > 0) {
+    const s = shake * shake * 9;
+    ctx.translate(rnd(-s, s), rnd(-s, s));
+  }
+
+  drawMachine(now);
+
+  if (balls.length) {
+    const elapsed = now - startTime;
+    let allDone = true;
+
+    for (const b of balls) {
+      const pos = positionAt(b, elapsed);
+
+      if (running) {
+        if (pos.seg > b.lastSeg && pos.seg >= 0) {         // Kontakt mit einem Pin
+          b.lastSeg = pos.seg;
+          const wp = b.path[Math.min(pos.seg, b.path.length - 1)];
+          const peg = nearestPeg(wp.x, wp.y);
+          if (peg) peg.flash = 1;
+          spark(wp.x, wp.y, b.color, 7, 2.4);
+        }
+        if (pos.out && !b.landed) {                        // durch den Ausgang
+          b.landed = true;
+          b.finalX = b.slotX;
+          burst(W / 2, GATE_Y + 8, b.color, 26, 5, false);
+          ring(W / 2, GATE_Y + 8, b.color, 70, 3);
+          if (b.rank === 0) { shake = Math.max(shake, .45); flash = Math.max(flash, .22); }
+        }
+      }
+
+      b.hist.push({ x: pos.x, y: pos.y });
+      if (b.hist.length > 14) b.hist.shift();
+      if (!pos.out || pos.settle < 1) allDone = false;
+      drawTrail(b);
+    }
+
+    for (const b of balls) {
+      const pos = positionAt(b, elapsed);
+      drawBall(b, pos.x, pos.y, b.rank === 0 && pos.out);
+    }
+
+    if (running && allDone) finish(balls.find(b => b.rank === 0));
+  }
+
+  updateFX(dt);
+  drawFX();
+
+  if (flash > 0) {                                          // Blitz
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgba(255,255,255,' + (flash * .55) + ')';
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Vignette
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * .32, W / 2, H / 2, H * .78);
+  v.addColorStop(0, 'transparent');
+  v.addColorStop(1, 'rgba(0,0,0,.55)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.restore();
+  requestAnimationFrame(loop);
+}
+
+document.getElementById('resetBtn').onclick = () => {
+  if (running) return;
+  balls = []; particles = []; rings = [];
+  resultEl.innerHTML = '';
+};
+goBtn.onclick = start;
+pad.oninput = refresh;
+pad.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); } };
+
+refresh();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
