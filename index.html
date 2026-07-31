@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zufallsrad</title>
+<style>
+  :root {
+    --bg: #14161c;
+    --panel: #1e2129;
+    --line: #2e323d;
+    --text: #e9ecf1;
+    --muted: #949cab;
+    --accent: #ffb347;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    padding: 32px 16px 48px;
+  }
+  h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .5px; }
+
+  .layout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    align-items: flex-start;
+    justify-content: center;
+    width: 100%;
+    max-width: 900px;
+  }
+
+  .wheel-box { position: relative; flex: 0 0 auto; }
+  canvas { display: block; max-width: 100%; height: auto; }
+
+  .pointer {
+    position: absolute;
+    top: -4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0; height: 0;
+    border-left: 16px solid transparent;
+    border-right: 16px solid transparent;
+    border-top: 28px solid var(--accent);
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,.5));
+  }
+
+  .spin {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 88px; height: 88px;
+    border-radius: 50%;
+    border: 4px solid var(--bg);
+    background: var(--accent);
+    color: #1a1305;
+    font: 600 16px/1 system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .spin:disabled { opacity: .55; cursor: default; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+    width: 300px;
+  }
+  .row { display: flex; gap: 8px; }
+  input[type=text] {
+    flex: 1;
+    background: #171a21;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 9px 11px;
+    font: inherit;
+  }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button {
+    background: #2b303b;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 9px 14px;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #363c4a; }
+
+  ul { list-style: none; margin: 14px 0 0; padding: 0; }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+  }
+  li .dot { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; }
+  li .name { flex: 1; overflow-wrap: anywhere; }
+  li button { padding: 2px 8px; color: var(--muted); background: none; border: none; font-size: 18px; }
+  li button:hover { color: #ff6b6b; background: none; }
+
+  .hint { color: var(--muted); font-size: 14px; margin-top: 12px; }
+  .result { min-height: 34px; font-size: 22px; font-weight: 600; text-align: center; }
+  .result span { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>Zufallsrad</h1>
+
+<div class="layout">
+  <div class="wheel-box">
+    <canvas id="wheel" width="440" height="440"></canvas>
+    <div class="pointer"></div>
+    <button class="spin" id="spinBtn">Drehen</button>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <input type="text" id="entry" placeholder="Option eintragen" maxlength="40" autocomplete="off">
+      <button id="addBtn">+</button>
+    </div>
+    <ul id="list"></ul>
+    <div class="hint" id="hint"></div>
+    <div class="row" style="margin-top:14px">
+      <button id="clearBtn" style="flex:1">Alle löschen</button>
+    </div>
+  </div>
+</div>
+
+<div class="result" id="result"></div>
+
+<script>
+const COLORS = ['#e94f4f','#f0932b','#f9ca24','#6ab04c','#22a6b3','#4834d4','#be2edd','#e056a0',
+                '#30336b','#badc58','#eb4d4b','#7ed6df'];
+
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const listEl = document.getElementById('list');
+const entryEl = document.getElementById('entry');
+const hintEl = document.getElementById('hint');
+const resultEl = document.getElementById('result');
+const spinBtn = document.getElementById('spinBtn');
+
+let options = ['Pizza', 'Pasta', 'Sushi', 'Burger'];
+let rotation = 0;          // aktuelle Drehung in Radiant
+let spinning = false;
+
+// Kryptografisch sicherer Zufall: gleichverteilt über [0, max)
+function randomInt(max) {
+  const limit = Math.floor(0xFFFFFFFF / max) * max;   // Modulo-Bias abschneiden
+  const buf = new Uint32Array(1);
+  let v;
+  do { crypto.getRandomValues(buf); v = buf[0]; } while (v >= limit);
+  return v % max;
+}
+function randomFloat() {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] / 0x100000000;
+}
+
+function draw() {
+  const size = canvas.width;
+  const cx = size / 2, cy = size / 2, r = size / 2 - 8;
+  ctx.clearRect(0, 0, size, size);
+
+  if (options.length === 0) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#252932';
+    ctx.fill();
+    ctx.fillStyle = '#949cab';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Keine Optionen', cx, cy - 20);
+    return;
+  }
+
+  const seg = (Math.PI * 2) / options.length;
+
+  options.forEach((name, i) => {
+    const start = i * seg + rotation;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, start, start + seg);
+    ctx.closePath();
+    ctx.fillStyle = COLORS[i % COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.25)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Beschriftung
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(start + seg / 2);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = 'rgba(0,0,0,.55)';
+    ctx.shadowBlur = 4;
+    const fontSize = options.length > 16 ? 11 : options.length > 10 ? 13 : 15;
+    ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+    const maxChars = options.length > 14 ? 10 : 16;
+    const label = name.length > maxChars ? name.slice(0, maxChars - 1) + '…' : name;
+    ctx.fillText(label, r - 14, 0);
+    ctx.restore();
+  });
+
+  // Nabe
+  ctx.beginPath();
+  ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+  ctx.fillStyle = '#14161c';
+  ctx.fill();
+}
+
+function renderList() {
+  listEl.innerHTML = '';
+  options.forEach((name, i) => {
+    const li = document.createElement('li');
+
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = COLORS[i % COLORS.length];
+
+    const label = document.createElement('span');
+    label.className = 'name';
+    label.textContent = name;
+
+    const del = document.createElement('button');
+    del.textContent = '×';
+    del.title = 'Entfernen';
+    del.onclick = () => { if (!spinning) { options.splice(i, 1); update(); } };
+
+    li.append(dot, label, del);
+    listEl.appendChild(li);
+  });
+  hintEl.textContent = options.length < 2
+    ? 'Mindestens 2 Optionen nötig.'
+    : options.length + ' Optionen · je ' + (100 / options.length).toFixed(1) + ' %';
+  spinBtn.disabled = spinning || options.length < 2;
+}
+
+function update() { renderList(); draw(); }
+
+function addEntry() {
+  const val = entryEl.value.trim();
+  if (!val) return;
+  options.push(val);
+  entryEl.value = '';
+  entryEl.focus();
+  update();
+}
+
+function spin() {
+  if (spinning || options.length < 2) return;
+  spinning = true;
+  spinBtn.disabled = true;
+  resultEl.textContent = '';
+
+  const n = options.length;
+  const seg = (Math.PI * 2) / n;
+  const winner = randomInt(n);                       // hier fällt die Entscheidung
+
+  // Zielwinkel so wählen, dass das Gewinnersegment unter dem Zeiger (oben) landet
+  const inSeg = seg * (0.15 + randomFloat() * 0.7);  // zufällig innerhalb des Segments
+  const target = -Math.PI / 2 - (winner * seg + inSeg);
+  const turns = 5 + randomInt(4);                    // 5–8 volle Umdrehungen
+  const current = rotation % (Math.PI * 2);
+  const start = current;
+  const end = target + turns * Math.PI * 2;
+  const duration = 4200 + randomInt(1200);
+  const t0 = performance.now();
+
+  function frame(now) {
+    const p = Math.min((now - t0) / duration, 1);
+    const eased = 1 - Math.pow(1 - p, 4);            // sanftes Ausrollen
+    rotation = start + (end - start) * eased;
+    draw();
+    if (p < 1) {
+      requestAnimationFrame(frame);
+    } else {
+      rotation = end % (Math.PI * 2);
+      spinning = false;
+      resultEl.innerHTML = 'Ergebnis: <span></span>';
+      resultEl.querySelector('span').textContent = options[winner];
+      renderList();
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+document.getElementById('addBtn').onclick = addEntry;
+entryEl.onkeydown = e => { if (e.key === 'Enter') addEntry(); };
+document.getElementById('clearBtn').onclick = () => {
+  if (spinning) return;
+  options = [];
+  resultEl.textContent = '';
+  update();
+};
+spinBtn.onclick = spin;
+canvas.onclick = spin;
+
+update();
+</script>
+</body>
+</html>
